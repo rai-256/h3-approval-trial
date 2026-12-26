@@ -1,0 +1,10 @@
+name: bot-pr
+on: { push: { branches: ['bot/**'] } }
+permissions: { contents: read, pull-requests: write }
+jobs:
+  open:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: gh pr create -R "$R" --base main --head "$B" --title "$B" --body trial || true
+        env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}", B: "${{ github.ref_name }}" }

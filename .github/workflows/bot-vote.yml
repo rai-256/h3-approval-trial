@@ -1,0 +1,11 @@
+name: bot-vote
+on:
+  workflow_dispatch: { inputs: { pr: { required: true } } }
+permissions: { pull-requests: write }
+jobs:
+  vote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: gh pr review "$N" -R "$R" --approve --body "機械の票"
+        env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}", N: "${{ inputs.pr }}" }
