@@ -1,0 +1,95 @@
+name: shape
+on: { push: { branches: ['trial/attest-*'] } }
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: mkdir a b && echo "x $GITHUB_SHA" > a/fake-linux.tar.gz && echo "y $GITHUB_SHA" > b/fake-pc.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: number-linux, path: a }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: number-windows, path: b }
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: number-*
+          path: built
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
+      # 番号の付かなかった run は成果物を持たない。何も付けずに終える
+      - if: hashFiles('built/**') != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: built/**/*
+          predicate-type: https://github.com/rai-256/ashiato/number-build/v1
+          predicate: ${{ format('{{"number_run_title":{0},"number_run_id":{1}}}', toJSON(format('number {0}', github.sha)), toJSON(github.run_id)) }}
+
+  none:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: nothing-*
+          path: built
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
+      # 番号の付かなかった run は成果物を持たない。何も付けずに終える
+      - if: hashFiles('built/**') != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: built/**/*
+          predicate-type: https://github.com/rai-256/ashiato/number-build/v1
+          predicate: ${{ format('{{"number_run_title":{0},"number_run_id":{1}}}', toJSON(format('number {0}', github.sha)), toJSON(github.run_id)) }}
+
+  verify-with-read:
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: write, attestations: read }
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { pattern: number-*, path: built }
+      - shell: bash
+        run: |
+          gh --version
+          for f in built/*/*; do
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/shape.yml@$GITHUB_REF" --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners --predicate-type https://github.com/rai-256/ashiato/number-build/v1 --limit 1000 --format json >out.json
+            jq -e --arg run "number $GITHUB_SHA" --arg name "$(basename "$f")" --arg sha "$(sha256sum "$f" | cut -d' ' -f1)" 'any(.[].verificationResult.statement; .predicate.number_run_title == $run and any(.subject[]; .name == $name and .digest.sha256 == $sha))' out.json
+          done
+        env: { GH_TOKEN: "${{ github.token }}" }
+
+  verify-without:
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { pattern: number-*, path: built }
+      - shell: bash
+        run: |
+          gh --version
+          for f in built/*/*; do
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/shape.yml@$GITHUB_REF" --source-ref "$GITHUB_REF" \
+              --deny-self-hosted-runners --predicate-type https://github.com/rai-256/ashiato/number-build/v1 --limit 1000 --format json >out.json
+            jq -e --arg run "number $GITHUB_SHA" --arg name "$(basename "$f")" --arg sha "$(sha256sum "$f" | cut -d' ' -f1)" 'any(.[].verificationResult.statement; .predicate.number_run_title == $run and any(.subject[]; .name == $name and .digest.sha256 == $sha))' out.json
+          done
+        env: { GH_TOKEN: "${{ github.token }}" }
