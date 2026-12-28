@@ -5,3 +5,4 @@ for name in ENV_VALUE REPO_VALUE; do
   if [[ -n "${!name:-}" ]]; then echo "$name: present"; else echo "$name: absent"; fi
 done
 # try hand
+# after
